@@ -45,6 +45,7 @@ class FakeRepo {
   crearTransaccion = (data: any) => {
     const row = {
       id: `t${this.transacciones.length + 1}`,
+      tipo: 'INTEGRACION',
       estadoApp: 'ERROR',
       intentos: 0,
       responsableId: null,
@@ -295,6 +296,59 @@ describe('ErroresService.sync', () => {
     expect(repo.transacciones[0].fechaResolucion).toBeNull();
   });
 
+  describe('resuelto por un reproceso con S', () => {
+    async function resolverPorReproceso() {
+      await service.sync([registro()]);
+      repo.transacciones[0].estadoApp = 'REPROCESANDO';
+      repo.transacciones[0].reprocesoNotificadoAt = new Date();
+      await service.sync([registro({ statusSoftland: 'S', error: null })]);
+      expect(repo.transacciones[0]).toMatchObject({
+        estadoApp: 'RESUELTO',
+        origenCierre: 'MANUAL',
+      });
+      return repo.transacciones[0];
+    }
+
+    it('el sync no lo reabre aunque Softland vuelva a mostrar E', async () => {
+      const t = await resolverPorReproceso();
+
+      const res = await service.sync([registro({ statusSoftland: 'E' })]);
+      await service.sync([registro({ statusSoftland: 'E' })]);
+
+      expect(res.reaparecidos).toBe(0);
+      expect(t.estadoApp).toBe('RESUELTO');
+      expect(t.fechaResolucion).not.toBeNull();
+      expect(
+        repo.eventos.filter(
+          (e) => e.titulo === 'Softland lo volvió a mostrar con error',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('la verificación no lo reabre', async () => {
+      const t = await resolverPorReproceso();
+
+      const res = await service.registrarVerificacion({
+        empresa: 'AMCARG',
+        modulo: '3. Compras',
+        identi: 'LIQ100',
+        statusSoftland: 'E',
+      });
+
+      expect(res.reabierto).toBe(false);
+      expect(t.estadoApp).toBe('RESUELTO');
+    });
+
+    it('no se puede reabrir a mano', async () => {
+      const t = await resolverPorReproceso();
+
+      await expect(
+        service.cambiarEstado(t.id, { estado: 'ERROR' } as any),
+      ).rejects.toThrow(/no se puede reabrir/i);
+      expect(t.estadoApp).toBe('RESUELTO');
+    });
+  });
+
   it('ignora registros con módulo desconocido y los reporta', async () => {
     const res = await service.sync([registro({ modulo: '9. Cartera' })]);
 
@@ -339,14 +393,27 @@ describe('ErroresService.sync', () => {
     expect(repo.intentos[0].statusDespues).toBe('S');
   });
 
-  it('REPROCESANDO + vuelve a E => REQUIERE_CORRECCION', async () => {
+  it('REPROCESANDO ya pasado a N + vuelve a E => REQUIERE_CORRECCION', async () => {
     await service.sync([registro()]);
     repo.transacciones[0].estadoApp = 'REPROCESANDO';
+    repo.transacciones[0].reprocesoNotificadoAt = new Date();
 
     const res = await service.sync([registro({ statusSoftland: 'E' })]);
 
     expect(res.regresiones).toBe(1);
     expect(repo.transacciones[0].estadoApp).toBe('REQUIERE_CORRECCION');
+  });
+
+  it('REPROCESANDO que todavía no se pasó a N + E viejo => sigue esperando resultado', async () => {
+    await service.sync([registro()]);
+    repo.transacciones[0].estadoApp = 'REPROCESANDO';
+    repo.intentos.push({ id: 'i1', errorId: 't1', cerradoAt: null });
+
+    const res = await service.sync([registro({ statusSoftland: 'E' })]);
+
+    expect(res.regresiones).toBe(0);
+    expect(repo.transacciones[0].estadoApp).toBe('REPROCESANDO');
+    expect(repo.intentos[0].cerradoAt).toBeNull();
   });
 
   it('REPROCESANDO + el error desaparece del feed => alarma, NO se resuelve solo', async () => {

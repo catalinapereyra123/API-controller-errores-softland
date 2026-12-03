@@ -57,6 +57,7 @@ import {
   claseMetrica,
   identiSinCae,
   parseModulo,
+  resueltoPorReproceso,
   SinCaeListaDto,
   STATUS_FUERA_DE_CONTADORES,
   statusEsError,
@@ -324,6 +325,9 @@ export class ErroresService {
         }
 
         const enReproceso = existente.estadoApp === EstadoApp.REPROCESANDO;
+        // Mientras no se pasó a N, el E que trae el feed es el de antes de
+        // corregirlo: Softland todavía no lo reprocesó. No es un fallo.
+        const yaEnviadoASoftland = existente.reprocesoNotificadoAt !== null;
         const estabaResuelto = existente.estadoApp === EstadoApp.RESUELTO;
         const esError = statusEsError(r.statusSoftland);
         const esOk = r.statusSoftland === 'S';
@@ -356,7 +360,7 @@ export class ErroresService {
             origenCierre: OrigenCierre.MANUAL,
           });
           reprocesadosOk++;
-        } else if (enReproceso && esError) {
+        } else if (enReproceso && esError && yaEnviadoASoftland) {
           data.estadoApp = EstadoApp.REQUIERE_CORRECCION;
           evento = {
             tipo: 'error',
@@ -371,6 +375,21 @@ export class ErroresService {
             corrector(existente),
           );
           regresiones++;
+        } else if (
+          estabaResuelto &&
+          esError &&
+          resueltoPorReproceso(existente)
+        ) {
+          // Se reprocesó y Softland dio S: sigue resuelto. Sólo queda
+          // constancia la primera vez que Softland lo vuelve a mostrar con error.
+          if (!statusEsError(existente.statusSoftland)) {
+            evento = {
+              tipo: 'error',
+              titulo: 'Softland lo volvió a mostrar con error',
+              detalle: `Status ${r.statusSoftland}. Sigue resuelto: el reproceso ya había dado S.`,
+            };
+          }
+          actualizados++;
         } else if (estabaResuelto && esError) {
           data.estadoApp = EstadoApp.ERROR;
           data.fechaResolucion = null;
@@ -385,7 +404,8 @@ export class ErroresService {
           });
           reaparecidos++;
         } else {
-          // en cola (N), excluida sin reproceso, o simple refresco de datos
+          // en cola (N), excluida sin reproceso, corregido que todavía no se
+          // pasó a N (sigue esperando resultado), o simple refresco de datos
           actualizados++;
         }
 
@@ -848,7 +868,8 @@ export class ErroresService {
    *  - REPROCESANDO => no se toca: lo cierra POST /errores/resultado-reproceso.
    *  - DESCARTADO   => se guarda el status, pero no vuelve a la bandeja.
    *  - S            => se cierra con origen VERIFICACION_AUTOMATICA.
-   *  - E/D/B/X      => sigue abierto; y si estaba RESUELTO, se reabre.
+   *  - E/D/B/X      => sigue abierto; y si estaba RESUELTO, se reabre, salvo
+   *                    que lo haya resuelto un reproceso con S.
    *  - N o un status desconocido => sólo la marca de verificación.
    */
   async registrarVerificacion(
@@ -916,6 +937,13 @@ export class ErroresService {
           statusSoftland: status,
           ...(dto.error ? { errorMensaje: dto.error } : {}),
         });
+      }
+
+      if (resueltoPorReproceso(t)) {
+        return soloVerificar(
+          `Figura en status ${status}, pero sigue resuelto: el reproceso ya había dado S.`,
+          { statusSoftland: status },
+        );
       }
 
       const cerradoPor =
@@ -1512,6 +1540,12 @@ export class ErroresService {
       t.tipo === TipoTransaccion.SIN_CAE
     ) {
       return this.marcarSinCaeCorregido(t, dto, autorId);
+    }
+
+    if (resueltoPorReproceso(t)) {
+      throw new BadRequestException(
+        'Se resolvió con un reproceso que Softland confirmó (status S): no se puede reabrir.',
+      );
     }
 
     if (!ESTADOS_MANUALES.includes(dto.estado)) {

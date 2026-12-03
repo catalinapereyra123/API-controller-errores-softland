@@ -68,6 +68,24 @@ export const ESTADOS_MANUALES: EstadoApp[] = [
   EstadoApp.DESCARTADO,
 ];
 
+/**
+ * Error de integración que alguien mandó a reprocesar y Softland confirmó
+ * (status S). Queda cerrado para siempre: ni el sync, ni la verificación, ni
+ * una persona lo vuelven a abrir. Lo cerrado a mano (sin CAE) o lo que se
+ * cerró solo (verificación automática) sí se puede reabrir.
+ */
+export function resueltoPorReproceso(t: {
+  estadoApp: EstadoApp;
+  origenCierre: OrigenCierre | null;
+  tipo: TipoTransaccion;
+}): boolean {
+  return (
+    t.estadoApp === EstadoApp.RESUELTO &&
+    t.origenCierre === OrigenCierre.MANUAL &&
+    t.tipo === TipoTransaccion.INTEGRACION
+  );
+}
+
 /** Tipo de evento de trazabilidad según el estado (define el ícono en el front). */
 export function tipoEventoPorEstado(estado: EstadoApp): string {
   if (estado === EstadoApp.ASIGNADO || estado === EstadoApp.EN_PROGRESO) {
