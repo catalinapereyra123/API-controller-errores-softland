@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import CalendarioDia, { MESES } from '../components/CalendarioDia'
 import Card from '../components/Card'
 import CierresLista from '../components/CierresLista'
 import Dropdown, { type DropdownOption } from '../components/Dropdown'
@@ -55,6 +56,8 @@ interface FiltrosHistorial {
   modulo: string
   quien: string
   tipoEvento: string
+  /** Día (yyyy-mm-dd), mes entero (yyyy-mm) o 'todos'. */
+  dia: string
 }
 
 const FILTROS_INICIALES: FiltrosHistorial = {
@@ -63,6 +66,7 @@ const FILTROS_INICIALES: FiltrosHistorial = {
   modulo: 'todos',
   quien: 'todos',
   tipoEvento: 'todos',
+  dia: 'todos',
 }
 
 type FiltroKey = keyof FiltrosHistorial
@@ -89,6 +93,48 @@ function opciones(
 
 const labelQuien = (valor: string) =>
   valor === AUTOMATICO ? 'Verificación automática' : valor
+
+/** "yyyy-mm-dd" -> "dd/mm/yyyy". */
+const fechaDeClave = (clave: string) => clave.split('-').reverse().join('/')
+
+/** Lo más viejo que trae el back: el período de 90 días. */
+const MAX_DIAS = 90
+
+/** yyyy-mm-dd de hace `dias - 1` días (el primer día de ese período). */
+function inicioPeriodo(dias: number) {
+  const fecha = new Date()
+  fecha.setDate(fecha.getDate() - (dias - 1))
+  return claveDia(fecha.toISOString())
+}
+
+/**
+ * El período más corto que llega hasta `clave` (yyyy-mm-dd, o yyyy-mm para
+ * el mes entero), con tope en 90 días.
+ */
+function periodoQueCubre(clave: string) {
+  const [anio, mes, dia = 1] = clave.split('-').map(Number)
+  const hoy = new Date()
+  hoy.setHours(0, 0, 0, 0)
+  const desde = new Date(anio, mes - 1, dia)
+  const dias = Math.round((hoy.getTime() - desde.getTime()) / 86_400_000) + 1
+  return PERIODOS.map((p) => Number(p.id)).find((p) => p >= dias) ?? MAX_DIAS
+}
+
+/**
+ * Texto del chip: "Mes: Noviembre 2026", "Día: Ayer 02/12" si el back le dio
+ * nombre al día, o "Día: 21/09/2026".
+ */
+function textoDia(clave: string, etiquetas: Map<string, string>) {
+  if (clave.length === 7) {
+    const [anio, mes] = clave.split('-').map(Number)
+    return `Mes: ${MESES[mes - 1]} ${anio}`
+  }
+  const fecha = fechaDeClave(clave)
+  const etiqueta = etiquetas.get(clave)
+  return etiqueta && etiqueta !== fecha
+    ? `Día: ${etiqueta} ${fecha.slice(0, 5)}`
+    : `Día: ${fecha}`
+}
 
 // La pantalla se desmonta al abrir un error: período, pestaña y filtros
 // quedan acá para que "Volver al historial" la deje como estaba.
@@ -266,12 +312,38 @@ function HistorialIris({
   function cambiarPeriodo(id: string) {
     setPeriodo(id)
     setPunto(null)
+    // El día elegido puede no estar en el período nuevo.
+    setFiltros((prev) => ({ ...prev, dia: 'todos' }))
+  }
+
+  /** Si el calendario va más atrás que el período, lo agranda (sin perder la fecha). */
+  function cubrirHasta(clave: string) {
+    const necesario = periodoQueCubre(clave)
+    if (necesario > Number(periodo)) {
+      setPeriodo(String(necesario))
+      setPunto(null)
+    }
   }
 
   // Empresas, módulos y personas salen de lo que llegó en el período.
   const eventos = useMemo(
     () => (resumen?.dias ?? []).flatMap((dia) => dia.eventos),
     [resumen],
+  )
+  const etiquetasDia = useMemo(
+    () => new Map((resumen?.dias ?? []).map((dia) => [dia.id, dia.etiqueta])),
+    [resumen],
+  )
+  // Días que se pueden elegir en el calendario: los que tienen algo en la
+  // pestaña que se está viendo.
+  const diasConActividad = useMemo(
+    () =>
+      new Set(
+        vista === 'cierres'
+          ? cierres.map((c) => claveDia(c.fechaCierre))
+          : etiquetasDia.keys(),
+      ),
+    [vista, cierres, etiquetasDia],
   )
   const filtrosSecundarios: {
     key: FiltroKey
@@ -329,6 +401,7 @@ function HistorialIris({
   const filtrosActivos = filtrosSecundarios.filter(
     ({ key }) => filtros[key] !== FILTROS_INICIALES[key],
   )
+  const hayDia = filtros.dia !== FILTROS_INICIALES.dia
 
   const texto = busqueda.trim().toLowerCase()
 
@@ -342,6 +415,8 @@ function HistorialIris({
             c.empresaNombre === filtros.empresa) &&
           (filtros.modulo === 'todos' || c.modulo === filtros.modulo) &&
           (filtros.quien === 'todos' || quienDe(c) === filtros.quien) &&
+          (filtros.dia === 'todos' ||
+            claveDia(c.fechaCierre).startsWith(filtros.dia)) &&
           (!punto || claveDia(c.fechaCierre, porHora) === punto) &&
           (!texto ||
             c.codigo.toLowerCase().includes(texto) ||
@@ -360,6 +435,9 @@ function HistorialIris({
   const diasFiltrados = useMemo(
     () =>
       (resumen?.dias ?? [])
+        .filter(
+          (dia) => filtros.dia === 'todos' || dia.id.startsWith(filtros.dia),
+        )
         .map((dia) => ({
           ...dia,
           eventos: dia.eventos.filter(
@@ -706,7 +784,7 @@ function HistorialIris({
           )}
 
           <FiltrosPopover
-            activos={filtrosActivos.length}
+            activos={filtrosActivos.length + (hayDia ? 1 : 0)}
             onLimpiar={() =>
               setFiltros((prev) => ({
                 ...FILTROS_INICIALES,
@@ -728,6 +806,21 @@ function HistorialIris({
                 }
               />
             ))}
+            <div className="mt-xs flex flex-col gap-xs border-t border-background-border pt-sm">
+              <span className="text-bodySmall font-semibold text-gray-dark">
+                Fecha
+              </span>
+              <CalendarioDia
+                value={hayDia ? filtros.dia : null}
+                onChange={(clave) => {
+                  if (clave) cubrirHasta(clave)
+                  setFiltros((prev) => ({ ...prev, dia: clave ?? 'todos' }))
+                }}
+                conActividad={diasConActividad}
+                minimo={inicioPeriodo(MAX_DIAS)}
+                onMesVisible={cubrirHasta}
+              />
+            </div>
           </FiltrosPopover>
 
           {/* Filtros aplicados, cada uno se saca con su cruz. */}
@@ -735,6 +828,14 @@ function HistorialIris({
             <FiltroChip
               texto={`${porHora ? 'Hora' : 'Día'}: ${serie[indicePunto].etiqueta}`}
               onQuitar={() => setPunto(null)}
+            />
+          )}
+          {hayDia && (
+            <FiltroChip
+              texto={textoDia(filtros.dia, etiquetasDia)}
+              onQuitar={() =>
+                setFiltros((prev) => ({ ...prev, dia: FILTROS_INICIALES.dia }))
+              }
             />
           )}
           {filtrosActivos.map(({ key, text, options }) => (
