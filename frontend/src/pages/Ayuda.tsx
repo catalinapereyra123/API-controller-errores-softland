@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   BarChartIcon,
+  DownloadIcon,
   HelpIcon,
   HistoryIcon,
   InboxIcon,
@@ -71,6 +72,12 @@ const SECCIONES: {
     titulo: 'Historial',
     icono: <HistoryIcon className="h-5 w-5" />,
     tono: colors.label.gray,
+  },
+  {
+    id: 'excel',
+    titulo: 'Descargar en Excel',
+    icono: <DownloadIcon className="h-5 w-5" />,
+    tono: colors.label.green,
   },
   {
     id: 'que-cuenta',
@@ -537,6 +544,65 @@ function Ayuda({ onNavigate }: { onNavigate: (page: AppPage) => void }) {
         />
       </Seccion>
 
+      <Seccion id="excel">
+        <p>
+          Lo que estás viendo en la bandeja o en el historial se puede bajar a
+          un Excel para compartirlo, armar un reporte o trabajarlo por fuera de
+          IRIS.
+        </p>
+        <h3 className="mt-xs text-body font-semibold text-gray-darkest">
+          Dónde está
+        </h3>
+        <Lista
+          items={[
+            <>
+              En la {b('Bandeja de errores')}, el botón {b('Descargar Excel')}{' '}
+              al lado de Filtros. Baja la pestaña que tengas abierta: errores,
+              diferencias o excluidas.
+            </>,
+            <>
+              En el {b('Historial')}, en {b('Todo el equipo')}: baja los
+              resueltos y corregidos o la actividad del equipo, según la vista
+              que estés mirando.
+            </>,
+          ]}
+        />
+        <h3 className="mt-xs text-body font-semibold text-gray-darkest">
+          Qué baja
+        </h3>
+        <Lista
+          items={[
+            <>
+              {b('Exactamente lo que ves en pantalla')}: respeta la empresa, los
+              filtros, la búsqueda y, en el historial, el período, el día o el
+              mes que elegiste en el calendario.
+            </>,
+            <>
+              El archivo se llama con {b('la fecha y la empresa')}, si filtraste
+              por una (por ejemplo, “IRIS - Errores de NORFLOW - 03-12-2026”).
+              En el historial lleva el período en vez de la fecha del día.
+            </>,
+            <>
+              Arriba de todo tiene un {b('título')} con la fecha y abajo cuántos
+              registros hay, qué filtros se aplicaron y cuándo se descargó.
+            </>,
+            <>
+              Los estados vienen {b('pintados como en IRIS')}, cada columna
+              tiene su {b('filtro de Excel')} y el encabezado queda fijo al
+              bajar. Las fechas son fechas de verdad, así que se pueden ordenar.
+            </>,
+            <>
+              El {b('mensaje de error')} va en la última columna y baja de
+              renglón para que se lea entero.
+            </>,
+            <>
+              Si no hay nada para mostrar, el botón queda apagado. El historial
+              llega hasta {b('90 días')} para atrás.
+            </>,
+          ]}
+        />
+      </Seccion>
+
       <Seccion id="que-cuenta">
         <p>Dónde aparece cada tipo de caso.</p>
         <div className="overflow-x-auto">
@@ -602,8 +668,10 @@ function Ayuda({ onNavigate }: { onNavigate: (page: AppPage) => void }) {
               se pueden reprocesar.
             </>,
             <>
-              Si un error resuelto vuelve a aparecer en Softland, IRIS lo{' '}
-              {b('reabre')} solo y lo avisa en su historial.
+              Un error que se {b('resolvió con un reproceso')} (Softland
+              devolvió S) {b('no se vuelve a abrir')}, ni a mano ni solo. Si
+              después Softland lo muestra otra vez con error, IRIS lo anota en
+              su historial pero lo deja resuelto.
             </>,
             <>
               Si un error se arregla por fuera de IRIS, la verificación
