@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import ChevronButton from '../components/ChevronButton'
+import DescargarExcelBoton from '../components/DescargarExcelBoton'
 import Dropdown, { type DropdownOption } from '../components/Dropdown'
 import FiltrosPopover from '../components/FiltrosPopover'
 import { SearchIcon, XIcon } from '../components/icons'
@@ -32,6 +33,7 @@ import {
 import { colors, fontFamily, fontWeight, textStyles } from '../styles'
 import type { AppPage, ErrorTransaccion, Usuario } from '../types'
 import { usuarioNombre } from '../utils/labels'
+import { exportarBandeja } from '../utils/exportes'
 import { formatDetectedAt, formatElapsedSince } from '../utils/format'
 
 const VACIO_POR_VISTA: Record<VistaBandeja, string> = {
@@ -359,6 +361,36 @@ function BandejaErrores({
     ({ key }) => filters[key] !== FILTROS_INICIALES[key],
   )
 
+  /** Baja lo que se ve: misma pestaña, empresa, filtros y búsqueda. */
+  function descargarExcel() {
+    const empresa =
+      filters.empresaId === 'todas'
+        ? null
+        : (data?.empresas.find((e) => e.id === filters.empresaId)?.nombre ??
+          null)
+    // El estado va siempre: aclara si son sólo los abiertos.
+    const filtros = filtrosSecundarios
+      .filter(
+        ({ key }) =>
+          key === 'estado' || filters[key] !== FILTROS_INICIALES[key],
+      )
+      .map(
+        ({ key, text, options }) =>
+          options.find((option) => option.value === filters[key])?.label ??
+          text,
+      )
+    const busqueda = filters.busqueda.trim()
+    if (busqueda) filtros.push(`Búsqueda: "${busqueda}"`)
+
+    return exportarBandeja({
+      filas: visibles,
+      vista,
+      empresa,
+      responsable: (id) => usuarioNombre(data?.usuarios ?? [], id),
+      filtros,
+    })
+  }
+
   function limpiarFiltros() {
     setFilters(
       Object.fromEntries(
@@ -465,6 +497,12 @@ function BandejaErrores({
               </button>
             </span>
           ))}
+
+          <DescargarExcelBoton
+            cantidad={data ? visibles.length : 0}
+            onDescargar={descargarExcel}
+            className="ml-auto"
+          />
         </div>
       </div>
 

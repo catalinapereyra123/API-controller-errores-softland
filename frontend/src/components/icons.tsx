@@ -311,6 +311,17 @@ export function FiltersIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+/** Flecha hacia una bandeja: descargar un archivo. */
+export function DownloadIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 4v11" />
+      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+      <path d="M5 19.5h14" />
+    </BaseIcon>
+  )
+}
+
 export function BuildingIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <BaseIcon {...props}>

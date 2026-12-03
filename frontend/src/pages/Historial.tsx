@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import CalendarioDia, { MESES } from '../components/CalendarioDia'
 import Card from '../components/Card'
 import CierresLista from '../components/CierresLista'
+import DescargarExcelBoton from '../components/DescargarExcelBoton'
 import Dropdown, { type DropdownOption } from '../components/Dropdown'
 import FiltrosPopover from '../components/FiltrosPopover'
 import {
@@ -28,6 +29,7 @@ import { colors, fontWeight, textStyles } from '../styles'
 import type { AppPage, ErrorCierre } from '../types'
 import { MiHistorial } from './MiHistorial'
 import { cn } from '../utils/cn'
+import { exportarActividad, exportarCierres } from '../utils/exportes'
 import { claveDia, formatDuracion, iniciales } from '../utils/format'
 
 // El período lo resuelve el back (también cambia los contadores de arriba).
@@ -452,6 +454,50 @@ function HistorialIris({
         .filter((dia) => dia.eventos.length > 0),
     [resumen, filtros, texto],
   )
+  const eventosFiltrados = diasFiltrados.flatMap((dia) => dia.eventos)
+
+  /** Baja la pestaña que se ve, con el período y los filtros aplicados. */
+  function descargarExcel() {
+    const periodoTexto = hayDia
+      ? filtros.dia.length === 7
+        ? textoDia(filtros.dia, etiquetasDia).replace('Mes: ', '')
+        : fechaDeClave(filtros.dia)
+      : (resumen?.periodo ?? '')
+    const empresa = filtros.empresa === 'todas' ? null : filtros.empresa
+
+    const detalles = filtrosActivos
+      .filter(({ key }) => key !== 'empresa')
+      .map(
+        ({ key, text, options }) =>
+          options.find((option) => option.value === filtros[key])?.label ??
+          text,
+      )
+    if (vista === 'cierres') {
+      if (filtros.tipoCierre === 'resuelto') detalles.unshift('Sólo resueltos')
+      if (filtros.tipoCierre === 'corregido')
+        detalles.unshift('Sólo mandados a reprocesar')
+      if (indicePunto >= 0) {
+        detalles.unshift(
+          `${porHora ? 'Hora' : 'Día'}: ${serie[indicePunto].etiqueta}`,
+        )
+      }
+    }
+    if (texto) detalles.push(`Búsqueda: "${busqueda.trim()}"`)
+
+    return vista === 'cierres'
+      ? exportarCierres({
+          filas: cierresFiltrados,
+          periodo: periodoTexto,
+          empresa,
+          filtros: detalles,
+        })
+      : exportarActividad({
+          filas: eventosFiltrados,
+          periodo: periodoTexto,
+          empresa,
+          filtros: detalles,
+        })
+  }
 
   // Quién corrigió más en el período (la verificación automática, aparte).
   const ranking = useMemo(() => {
@@ -853,6 +899,18 @@ function HistorialIris({
               }
             />
           ))}
+
+          <DescargarExcelBoton
+            cantidad={
+              !resumen
+                ? 0
+                : vista === 'cierres'
+                  ? cierresFiltrados.length
+                  : eventosFiltrados.length
+            }
+            onDescargar={descargarExcel}
+            className="ml-auto"
+          />
         </div>
 
         {!resumen ? (
